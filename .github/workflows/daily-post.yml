@@ -1,0 +1,55 @@
+name: Claude maslahatlar - kunlik post
+
+on:
+  schedule:
+    # 01:20 UTC = 06:20 Toshkent. Skript tayyorlab, 07:00 gacha kutib, keyin chiqaradi
+    # (GitHub cron ba'zan 10-30 daqiqa kechikadi, shuning uchun oldinroq boshlanadi).
+    - cron: "20 1 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "review (adminga) yoki publish (kanalga)"
+        default: "review"
+      now:
+        description: "Vaqtni kutmasdan darhol yuborish (true/false)"
+        default: "true"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-post
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Pipeline
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ vars.TELEGRAM_CHANNEL_ID || '@narpay_xalq' }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
+          MODE: ${{ github.event.inputs.mode || vars.MODE || 'review' }}
+        run: |
+          if [ "${{ github.event.inputs.now }}" = "true" ]; then python main.py --now; else python main.py; fi
+      - name: Mavzular tarixini saqlash
+        if: success()
+        run: |
+          git config user.name "narpay-bot"
+          git config user.email "narpay-bot@users.noreply.github.com"
+          git add data/history.json || true
+          git diff --cached --quiet || (git commit -m "history: yangi mavzu" && git push)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: post-${{ github.run_id }}
+          path: out/
